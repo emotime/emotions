@@ -38,7 +38,8 @@ BASE_DELAY = 0.5   # segundos entre consultas (se adapta solo)
 MAX_DELAY = 3.0
 
 LET = "abcdefghijklmnopqrstuvwxyz"
-ALN = LET + "0123456789"
+DIG = "0123456789"
+ALN = LET + DIG
 
 BUILTIN_WORDS = """
 good wrath blaze storm shadow ghost night frost ember viper raven wolf fox hawk
@@ -382,7 +383,9 @@ def intro():
 OPTIONS = [
     ("1", "English words (full dictionary)"),
     ("2", "Random letters & numbers (custom)"),
-    ("3", "Reset saved progress"),
+    ("3", "Random letters only (custom)"),
+    ("4", "Random numbers only (custom)"),
+    ("5", "Reset saved progress"),
     ("0", "Exit"),
 ]
 
@@ -454,11 +457,11 @@ def menu_screen(notice="", fade_in=False):
 
 
 # ----------------------------------------------------- preguntas (random)
-def _prompt_screen(prompt_line, hint, msg, footer, ct, lt):
+def _prompt_screen(title, prompt_line, hint, msg, footer, ct, lt):
     lines = banner_lines(ct)
     lines.append("  " + wave_text(SUBTITLE, ct))
     lines.append("")
-    lines.append("  " + rgb(C_TEXT, "RANDOM LETTERS & NUMBERS"))
+    lines.append("  " + rgb(C_TEXT, title))
     lines.append("")
     lines.append(prompt_line)
     lines.append("  " + rgb(C_DIM, hint) if hint else "")
@@ -468,7 +471,7 @@ def _prompt_screen(prompt_line, hint, msg, footer, ct, lt):
     draw(lines)
 
 
-def ask_number(question, lo, hi, hint=""):
+def ask_number(question, lo, hi, hint="", title="RANDOM"):
     """Pide un numero entre lo y hi. Devuelve None si se cancela (Esc)."""
     buf = ""
     msg = ""
@@ -480,7 +483,7 @@ def ask_number(question, lo, hi, hint=""):
         lt = now - t0
         cursor = "_" if int(lt * 2) % 2 == 0 else " "
         prompt = "  " + rgb(C_ACC, f"{question} ({lo}-{hi}) ") + rgb((255, 255, 255), "» ") + buf + cursor
-        _prompt_screen(prompt, hint, msg if now < msg_until else "",
+        _prompt_screen(title, prompt, hint, msg if now < msg_until else "",
                        "Enter = confirm   Esc = back", clock(), lt)
         k = poll_key(0.05)
         if k is None:
@@ -497,7 +500,7 @@ def ask_number(question, lo, hi, hint=""):
             buf += k
 
 
-def ask_yes_no(question, hint=""):
+def ask_yes_no(question, hint="", title="RANDOM"):
     """True / False, o None si se cancela (Esc)."""
     msg = ""
     msg_until = 0.0
@@ -508,7 +511,7 @@ def ask_yes_no(question, hint=""):
         lt = now - t0
         cursor = "_" if int(lt * 2) % 2 == 0 else " "
         prompt = "  " + rgb(C_ACC, f"{question} [Y/N] ") + rgb((255, 255, 255), "» ") + cursor
-        _prompt_screen(prompt, hint, msg if now < msg_until else "",
+        _prompt_screen(title, prompt, hint, msg if now < msg_until else "",
                        "Y = yes   N = no   Esc = back", clock(), lt)
         k = poll_key(0.05)
         if k is None:
@@ -525,19 +528,60 @@ def ask_yes_no(question, hint=""):
 
 
 # ------------------------------------------------------------ combinaciones
-def make_random(length, count, underscore=False):
-    """`count` nombres unicos al azar. Con underscore=True, ~la mitad lleva un
-    '_' (nunca al inicio ni al final). Nunca son solo numeros."""
+def random_capacity(length, charset, underscore, one_letter=False):
+    """Cuantos nombres distintos existen (para no pedir mas de los posibles)."""
+    L = length
+    if charset is DIG:
+        if one_letter:  # exactamente una letra en cualquier posicion
+            total = L * 26 * 10 ** (L - 1)
+            if underscore and L >= 3:
+                total += (L - 2) * (L - 1) * 26 * 10 ** (L - 2)
+        else:
+            total = 10 ** L
+            if underscore and L >= 3:
+                total += (L - 2) * 10 ** (L - 1)
+        return total
+    base = len(charset)
+    total = base ** L
+    if charset is ALN:
+        total -= 10 ** L  # nunca solo numeros
+    if underscore and L >= 3:
+        total += (L - 2) * base ** (L - 1)
+    return total
+
+
+def make_random(length, count, underscore=False, charset=ALN, one_letter=False):
+    """`count` nombres unicos al azar con los caracteres de `charset`.
+    - underscore: ~la mitad lleva un '_' (nunca al inicio ni al final).
+    - one_letter (solo con numeros): TODOS llevan exactamente una letra al azar,
+      en cualquier posicion (inicio, medio o final).
+    Con letras+numeros nunca salen nombres de solo numeros."""
+    count = min(count, random_capacity(length, charset, underscore, one_letter))
+    no_digit_only = charset is ALN
     seen = set()
     names = []
-    while len(names) < count:
-        if underscore and length >= 3 and random.random() < 0.5:
-            body = "".join(random.choice(ALN) for _ in range(length - 1))
+    tries = 0
+    limit = count * 60 + 20000  # seguro contra bucles si se piden casi todos
+    while len(names) < count and tries < limit:
+        tries += 1
+        use_us = underscore and length >= 3 and random.random() < 0.5
+        if charset is DIG:
+            chars = [random.choice(DIG) for _ in range(length)]
+            free = list(range(length))
+            if use_us:
+                u = random.randint(1, length - 2)
+                chars[u] = "_"
+                free.remove(u)
+            if one_letter:
+                chars[random.choice(free)] = random.choice(LET)
+            n = "".join(chars)
+        elif use_us:
+            body = "".join(random.choice(charset) for _ in range(length - 1))
             pos = random.randint(1, length - 2)
             n = body[:pos] + "_" + body[pos:]
         else:
-            n = "".join(random.choice(ALN) for _ in range(length))
-            if n.isdigit():
+            n = "".join(random.choice(charset) for _ in range(length))
+            if no_digit_only and n.isdigit():
                 continue
         if n in seen:
             continue
@@ -846,6 +890,54 @@ def build_words_scan():
     return Scan("words", "English words", total, (lambda i, w=words: w[i]), start)
 
 
+RANDOM_MODES = {
+    "2": ("RANDOM LETTERS & NUMBERS", "Random letters & numbers", ALN, True),
+    "3": ("RANDOM LETTERS", "Random letters", LET, True),
+    "4": ("RANDOM NUMBERS", "Random numbers", DIG, False),
+}
+
+
+def ask_random(choice):
+    """Hace las preguntas de una opcion aleatoria y devuelve el Scan (o None si cancela)."""
+    title, label, charset, can_us = RANDOM_MODES[choice]
+    hint = "Roblox usernames need at least 3 characters"
+    if charset is DIG:
+        hint += "  -  Roblox may reject names made only of numbers"
+    length = ask_number("Characters per name", 3, 10, hint, title)
+    if length is None:
+        return None
+
+    us_q = ("Include underscore (_) in some names?",
+            "Yes = about half of the names get one _ (never at the start or end)")
+    letter_q = ("Add one random letter to every name?",
+                "Yes = each name gets exactly one letter (a-z) in a random position: start, middle or end")
+    us = letter = False
+    if charset is DIG:  # aqui las preguntas van antes: cambian cuantos nombres existen
+        us = ask_yes_no(us_q[0], us_q[1], title)
+        if us is None:
+            return None
+        letter = ask_yes_no(letter_q[0], letter_q[1], title)
+        if letter is None:
+            return None
+
+    cap = random_capacity(length, charset, us, letter)
+    top = min(9999, cap)
+    count = ask_number("How many names to generate", 1, top,
+                       f"Only {cap:,} different names exist with these options" if cap < 9999 else "",
+                       title)
+    if count is None:
+        return None
+
+    if charset is not DIG and can_us:
+        us = ask_yes_no(us_q[0], us_q[1], title)
+        if us is None:
+            return None
+
+    total, fn = make_random(length, count, us, charset, letter)
+    tags = "".join([", with _" if us else "", ", +1 letter" if letter else ""])
+    return Scan("rand", f"{label} ({length} chars{tags})", total, fn, 0)
+
+
 def main():
     init_console()
     notice = ""
@@ -859,28 +951,17 @@ def main():
                 notice = ""
                 if choice == "0":
                     break
-                if choice == "3":
+                if choice == "5":
                     try:
                         os.remove(PROGRESS_FILE)
                     except OSError:
                         pass
                     notice = "Saved progress reset"
                     continue
-                if choice == "2":
-                    length = ask_number("Characters per name", 3, 10,
-                                        "Roblox usernames need at least 3 characters")
-                    if length is None:
+                if choice in RANDOM_MODES:
+                    s = ask_random(choice)
+                    if s is None:
                         continue
-                    count = ask_number("How many names to generate", 1, 9999)
-                    if count is None:
-                        continue
-                    us = ask_yes_no("Include underscore (_) in some names?",
-                                    "Yes = about half of the names get one _ (never at the start or end)")
-                    if us is None:
-                        continue
-                    total, fn = make_random(length, count, us)
-                    tag = ", with _" if us else ""
-                    s = Scan("rand", f"Random letters & numbers ({length} chars{tag})", total, fn, 0)
                 else:
                     s = build_words_scan()
                 run_scan(s)
