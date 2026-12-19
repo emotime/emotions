@@ -1,9 +1,9 @@
 {
-  "version": "1.0.0",
+  "version": "1.2.0",
   "files": {
     "emotions.py": {
-      "sha256": "f36886a7d297287e2eb7cbbb48bf8e4002a2dae828b097a3b744e17dc0620321",
-      "size": 29737
+      "sha256": "a61e7aa3bd6dcc9e28d816364260fcd9252ad9aeed8a9da6ed4aba3462dd1be1",
+      "size": 32749
     }
   }
 }
